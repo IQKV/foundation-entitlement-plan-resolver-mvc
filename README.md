@@ -180,17 +180,17 @@ if (entitlement.isPerSeat()) {
 
 ### `PlanEntitlement`
 
-| Member             | Type                       | Description                                                          |
-| ------------------ | -------------------------- | -------------------------------------------------------------------- |
-| `maxUsers`         | `int`                      | Max users allowed; `0` means unlimited                               |
-| `maxProjects`      | `int`                      | Max projects allowed; `0` means unlimited                            |
-| `features`         | `Map<String, PlanFeature>` | Open feature map keyed by feature code                               |
+| Member             | Type                          | Description                                                                  |
+| ------------------ | ----------------------------- | ---------------------------------------------------------------------------- |
+| `maxUsers`         | `int`                         | Max users allowed; `0` means unlimited                                       |
+| `maxProjects`      | `int`                         | Max projects allowed; `0` means unlimited                                    |
+| `features`         | `Map<String, PlanFeature>`    | Open feature map keyed by feature code                                       |
 | `meters`           | `Map<String, MeterAllowance>` | Open metered-allowance map keyed by metric key; `limit == 0` means unlimited |
-| `pricingModel`     | `String`                   | `"FLAT"` or `"PER_SEAT"`; `null` treated as flat                     |
-| `has(String code)` | `boolean`                  | Returns `true` if the feature exists and its value is `"true"`       |
-| `isPerSeat()`      | `boolean`                  | Returns `true` when `pricingModel` is `"PER_SEAT"`                   |
-| `isFlatPricing()`  | `boolean`                  | Returns `true` when the plan is not per-seat; `null` treated as flat |
-| `NONE`             | constant                   | Safe fallback with all quotas set to `1` and empty feature/meter maps |
+| `pricingModel`     | `String`                      | `"FLAT"` or `"PER_SEAT"`; `null` treated as flat                             |
+| `has(String code)` | `boolean`                     | Returns `true` if the feature exists and its value is `"true"`               |
+| `isPerSeat()`      | `boolean`                     | Returns `true` when `pricingModel` is `"PER_SEAT"`                           |
+| `isFlatPricing()`  | `boolean`                     | Returns `true` when the plan is not per-seat; `null` treated as flat         |
+| `NONE`             | constant                      | Safe fallback with all quotas set to `1` and empty feature/meter maps        |
 
 ### `PlanFeatureGuard`
 
@@ -210,10 +210,10 @@ UI upgrade prompts. Maps to HTTP `403 Forbidden`.
 
 ### `PlanQuotaGuard`
 
-| Method                                                                             | Description                                                                                  |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `withinQuota(String planCode, String metricKey, long current, long requestedDelta)` | Returns `true` if the allowance permits `current + requestedDelta`; never throws             |
-| `require(String planCode, String metricKey, long current, long requestedDelta)`     | Throws `PlanQuotaExceededException` if the allowance would be exceeded                       |
+| Method                                                                              | Description                                                                      |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `withinQuota(String planCode, String metricKey, long current, long requestedDelta)` | Returns `true` if the allowance permits `current + requestedDelta`; never throws |
+| `require(String planCode, String metricKey, long current, long requestedDelta)`     | Throws `PlanQuotaExceededException` if the allowance would be exceeded           |
 
 A metric is treated as unlimited when the plan declares no allowance for it, when its
 `MeterAllowance.limit()` is `0`, or when `metricKey` is `null`/blank.
