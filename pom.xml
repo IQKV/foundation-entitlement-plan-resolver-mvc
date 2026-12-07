@@ -14,7 +14,7 @@
     <name>Foundation Entitlement Plan Resolver</name>
     <description>
         Spring Boot auto-configuration library providing an in-memory plan catalog cache,
-        plan feature DTOs, feature guard, and PlanFeatureNotAvailableException for use
+        plan feature DTOs, feature and metered-quota guards, and their exceptions for use
         in non-reactive microservices that enforce billing plan entitlements.
     </description>
     <url>https://github.com/IQKV/foundation-entitlement-plan-resolver-mvc</url>

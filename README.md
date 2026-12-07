@@ -1,13 +1,14 @@
 # Foundation Entitlement Plan Resolver MVC 🔐
 
 Spring Boot auto-configuration library that provides an in-memory billing plan catalog cache,
-plan feature DTOs, a feature guard, and `PlanFeatureNotAvailableException` for non-reactive
-microservices that enforce billing plan entitlements.
+plan feature DTOs, a feature guard, a metered-quota guard, and the corresponding exceptions for
+non-reactive microservices that enforce billing plan entitlements.
 
 ## About
 
 This library gives any MVC (servlet-stack) microservice a zero-boilerplate way to answer the
-question _"does the caller's plan include feature X?"_ at the HTTP boundary:
+questions _"does the caller's plan include feature X?"_ and _"does it allow N more units of
+metric M?"_ at the request boundary:
 
 - **In-memory plan cache** — `PlanResolver` fetches `GET /api/v1/billing/internal/plans` from the
   billing service at startup and refreshes on a configurable schedule (default: every 10 minutes).
@@ -17,9 +18,14 @@ question _"does the caller's plan include feature X?"_ at the HTTP boundary:
   completely unavailable.
 - **Feature guard** — `PlanFeatureGuard` provides a single authoritative gate with two methods:
   `hasFeature()` for conditional logic and `require()` to assert and throw on failure.
+- **Quota guard** — `PlanQuotaGuard` checks a metered allowance (from `PlanEntitlement.meters`)
+  against live consumption you supply: `withinQuota()` for conditional logic and `require()` to
+  assert and throw `PlanQuotaExceededException`. This guard is allowance-only — consumption is
+  tracked by the resource owner, so no metering dependency is required at check time.
 - **Typed quota fields** — `PlanEntitlement` carries `maxUsers` and `maxProjects` as named `int`
   fields for compile-time safety, plus an open `Map<String, PlanFeature>` for extensible boolean
-  features that can be added without recompilation.
+  features and a `Map<String, MeterAllowance>` for extensible metered allowances, both addable
+  without recompilation.
 - **Auto-configured** — zero setup in the consuming service. All beans are registered via Spring
   Boot auto-configuration and each is individually overridable via `@ConditionalOnMissingBean`.
 
@@ -101,25 +107,51 @@ public ResponseEntity<ErrorResponse> handlePlanFeatureNotAvailable(
 }
 ```
 
-### Quota enforcement at write time
+### Metered-quota guard at the write boundary
 
-Use `PlanResolver` directly when you need typed quota fields:
+Inject `PlanQuotaGuard` and call `require()` before persisting, passing the metric key and the
+**current consumption** you track yourself. The allowance comes from `PlanEntitlement.meters`;
+a metric with no declared allowance (or a `0` limit) is treated as unlimited.
 
 ```java
 @Service
-public class ProjectService {
+public class VenueService {
 
-    private final PlanResolver planResolver;
+    private final PlanQuotaGuard planQuotaGuard;
+    private final VenueRepository venueRepository;
 
     // ...
 
-    public Project createProject(String planCode, CreateProjectRequest request) {
-        final PlanEntitlement entitlement = planResolver.resolveEntitlement(planCode);
-        if (entitlement.maxProjects() > 0 && currentCount >= entitlement.maxProjects()) {
-            throw new PlanQuotaExceededException("projects", entitlement.maxProjects());
-        }
-        // proceed with creation
+    public Venue createVenue(String planCode, String tenantKey, CreateVenueRequest request) {
+        final long current = venueRepository.countByTenant(tenantKey);
+        planQuotaGuard.require(planCode, CatalogMetricKeys.CATALOG_VENUES, current, 1);
+        // proceeds if within the plan allowance; throws PlanQuotaExceededException otherwise
+        return venueRepository.insert(request);
     }
+}
+```
+
+Metric keys are declared by the service that owns the resource (e.g.
+`CatalogMetricKeys.CATALOG_VENUES = "catalog.venues"`), so the reporting site and the guard
+site share a single constant. Keys shared across services belong in a shared domain artifact.
+
+Map `PlanQuotaExceededException` to HTTP 402 in a `@ControllerAdvice`:
+
+```java
+@ExceptionHandler(PlanQuotaExceededException.class)
+public ResponseEntity<ErrorResponse> handlePlanQuotaExceeded(
+        PlanQuotaExceededException ex) {
+    return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED)
+        .body(new ErrorResponse("PLAN_QUOTA_EXCEEDED", ex.getMessage(), ex.getMetricKey()));
+}
+```
+
+For typed non-metered fields (`maxUsers`, `maxProjects`), resolve the entitlement directly:
+
+```java
+final PlanEntitlement entitlement = planResolver.resolveEntitlement(planCode);
+if (entitlement.maxProjects() > 0 && currentCount >= entitlement.maxProjects()) {
+    throw new PlanQuotaExceededException("projects", currentCount, 1, entitlement.maxProjects());
 }
 ```
 
@@ -153,11 +185,12 @@ if (entitlement.isPerSeat()) {
 | `maxUsers`         | `int`                      | Max users allowed; `0` means unlimited                               |
 | `maxProjects`      | `int`                      | Max projects allowed; `0` means unlimited                            |
 | `features`         | `Map<String, PlanFeature>` | Open feature map keyed by feature code                               |
+| `meters`           | `Map<String, MeterAllowance>` | Open metered-allowance map keyed by metric key; `limit == 0` means unlimited |
 | `pricingModel`     | `String`                   | `"FLAT"` or `"PER_SEAT"`; `null` treated as flat                     |
 | `has(String code)` | `boolean`                  | Returns `true` if the feature exists and its value is `"true"`       |
 | `isPerSeat()`      | `boolean`                  | Returns `true` when `pricingModel` is `"PER_SEAT"`                   |
 | `isFlatPricing()`  | `boolean`                  | Returns `true` when the plan is not per-seat; `null` treated as flat |
-| `NONE`             | constant                   | Safe fallback with all quotas set to `1` and an empty feature map    |
+| `NONE`             | constant                   | Safe fallback with all quotas set to `1` and empty feature/meter maps |
 
 ### `PlanFeatureGuard`
 
@@ -174,6 +207,21 @@ Record carrying a single feature entry: `code`, `title`, `value` (`"true"`/`"fal
 
 `RuntimeException` thrown by `PlanFeatureGuard.require()`. Carries `featureCode` for targeted
 UI upgrade prompts. Maps to HTTP `403 Forbidden`.
+
+### `PlanQuotaGuard`
+
+| Method                                                                             | Description                                                                                  |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `withinQuota(String planCode, String metricKey, long current, long requestedDelta)` | Returns `true` if the allowance permits `current + requestedDelta`; never throws             |
+| `require(String planCode, String metricKey, long current, long requestedDelta)`     | Throws `PlanQuotaExceededException` if the allowance would be exceeded                       |
+
+A metric is treated as unlimited when the plan declares no allowance for it, when its
+`MeterAllowance.limit()` is `0`, or when `metricKey` is `null`/blank.
+
+### `PlanQuotaExceededException`
+
+`RuntimeException` thrown by `PlanQuotaGuard.require()`. Carries `metricKey`, `current`,
+`requestedDelta` and `limit` for targeted UI upgrade prompts. Maps to HTTP `402 Payment Required`.
 
 ## Customization
 
@@ -202,6 +250,12 @@ public PlanResolver planResolver(
 @Bean
 public PlanFeatureGuard planFeatureGuard(PlanResolver planResolver) {
     return new AuditingPlanFeatureGuard(planResolver, auditService);
+}
+
+// Custom PlanQuotaGuard (e.g. to add audit logging)
+@Bean
+public PlanQuotaGuard planQuotaGuard(PlanResolver planResolver) {
+    return new AuditingPlanQuotaGuard(planResolver, auditService);
 }
 ```
 

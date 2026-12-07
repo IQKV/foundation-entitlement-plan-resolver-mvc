@@ -32,7 +32,7 @@ import org.springframework.web.client.RestTemplate;
  * <p>Activated automatically when this library is on the classpath — no explicit
  * {@code @Import} or {@code @EnableXxx} needed in the consuming service.
  *
- * <p>Registers three beans, each guarded by {@link ConditionalOnMissingBean} so a
+ * <p>Registers four beans, each guarded by {@link ConditionalOnMissingBean} so a
  * consuming service can override any of them:
  * <ul>
  *   <li>{@code entitlementBillingPlanRestTemplate} — bare {@link RestTemplate}; override to add
@@ -42,6 +42,8 @@ import org.springframework.web.client.RestTemplate;
  *       {@code iqkv.billing.plan-refresh-interval}.</li>
  *   <li>{@link PlanFeatureGuard} — stateless guard; override to add custom metrics or
  *       audit logging around feature checks.</li>
+ *   <li>{@link PlanQuotaGuard} — stateless guard for metered-quota checks; override to add
+ *       custom metrics or audit logging around quota checks.</li>
  * </ul>
  *
  * <p>Requires {@code @EnableScheduling} — applied here so the consuming service does not
@@ -74,5 +76,11 @@ public class PlanResolverAutoConfiguration {
   @ConditionalOnMissingBean
   public PlanFeatureGuard planFeatureGuard(final PlanResolver planResolver) {
     return new PlanFeatureGuard(planResolver);
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  public PlanQuotaGuard planQuotaGuard(final PlanResolver planResolver) {
+    return new PlanQuotaGuard(planResolver);
   }
 }

@@ -25,10 +25,15 @@
  *   <li>{@link com.iqkv.foundation.entitlement.plan.PlanFeatureNotAvailableException} — thrown by
  *       {@link com.iqkv.foundation.entitlement.plan.PlanFeatureGuard#require} when the caller's plan
  *       does not include the requested feature. Maps to HTTP {@code 403}.</li>
+ *   <li>{@link com.iqkv.foundation.entitlement.plan.PlanQuotaExceededException} — thrown by
+ *       {@link com.iqkv.foundation.entitlement.plan.PlanQuotaGuard#require} when the caller's plan
+ *       allowance for a metered metric would be exceeded. Maps to HTTP {@code 402}.</li>
  *   <li>{@link com.iqkv.foundation.entitlement.plan.PlanResolver} — resolves plan features by plan code;
  *       fetches data from the billing service at startup and on a configurable schedule.</li>
  *   <li>{@link com.iqkv.foundation.entitlement.plan.PlanFeatureGuard} — stateless guard for
  *       feature entitlement checks at the HTTP boundary.</li>
+ *   <li>{@link com.iqkv.foundation.entitlement.plan.PlanQuotaGuard} — stateless guard for
+ *       metered-quota checks at the write boundary.</li>
  *   <li>{@link com.iqkv.foundation.entitlement.plan.PlanResolverAutoConfiguration} — Spring Boot
  *       auto-configuration; activated automatically when this jar is on the classpath.</li>
  * </ul>
@@ -42,8 +47,8 @@
  * </pre>
  *
  * <h2>Overriding beans</h2>
- * <p>All three beans ({@code entitlementBillingPlanRestTemplate}, {@code planResolver},
- * {@code planFeatureGuard}) are guarded by {@code @ConditionalOnMissingBean}.
+ * <p>All four beans ({@code entitlementBillingPlanRestTemplate}, {@code planResolver},
+ * {@code planFeatureGuard}, {@code planQuotaGuard}) are guarded by {@code @ConditionalOnMissingBean}.
  * Declare your own {@code @Bean} of the same type or name to take full control.
  */
 package com.iqkv.foundation.entitlement.plan;
